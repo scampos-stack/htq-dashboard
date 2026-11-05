@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { getBroadcastDrafts, getLinkedInPosts, type BroadcastDraftStatus } from "@/lib/data";
+import { getBroadcastDrafts, getLinkedInPosts, type BroadcastDraftStatus, type LinkedInPost } from "@/lib/data";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { BroadcastDraftsList } from "@/components/BroadcastDraftsList";
 import { BroadcastDraftStatusFilter } from "@/components/BroadcastDraftStatusFilter";
@@ -11,6 +11,17 @@ import { UnifiedScheduleList } from "@/components/UnifiedScheduleList";
 export const dynamic = "force-dynamic";
 
 const VALID_STATUSES: BroadcastDraftStatus[] = ["not_started", "writing", "review", "for_approval", "approved", "sent"];
+
+// LinkedIn posts have their own status enum (draft/approved/scheduled/
+// published), not the email one the status filter offers — "published" is
+// LinkedIn's equivalent of "sent", so it needs the same default-hidden /
+// only-shown-when-"Sent"-is-picked treatment the email list already gets,
+// instead of showing up under every other status filter.
+function filterLinkedInPostsByStatus(posts: LinkedInPost[], status: BroadcastDraftStatus | undefined) {
+  return status === "sent"
+    ? posts.filter((p) => p.status === "published")
+    : posts.filter((p) => p.status !== "published");
+}
 
 export default async function BroadcastDraftsPage({
   searchParams,
@@ -52,10 +63,10 @@ export default async function BroadcastDraftsPage({
             // Sent drafts are history, not agenda — the Keap Broadcasts log
             // on the main dashboard is where "already went out" lives.
             drafts={(await getBroadcastDrafts(status)).filter((d) => d.status !== "sent")}
-            linkedInPosts={linkedInPosts}
+            linkedInPosts={filterLinkedInPostsByStatus(linkedInPosts, status)}
           />
         ) : channel === "linkedin" ? (
-          <LinkedInPostsTable posts={linkedInPosts} />
+          <LinkedInPostsTable posts={filterLinkedInPostsByStatus(linkedInPosts, status)} />
         ) : (
           <BroadcastDraftsList
             // Sent drafts are history, not agenda — the Keap Broadcasts log
