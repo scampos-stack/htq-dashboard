@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getBroadcastDraft, getBroadcastDraftComments } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { BroadcastDraftDetail } from "@/components/BroadcastDraftDetail";
+import { BackToScheduleLink } from "@/components/BackToScheduleLink";
 
 export default async function BroadcastDraftPage({
   params,
@@ -21,12 +21,7 @@ export default async function BroadcastDraftPage({
     <div className="flex-1 bg-mist">
       <DashboardHeader active="client" />
       <div className="mx-auto max-w-screen-2xl px-6 py-10 sm:px-10">
-        <Link
-          href="/broadcast-drafts"
-          className="mb-4 inline-block text-sm font-semibold text-body-gray hover:text-charcoal"
-        >
-          ← Back to Broadcast Schedule
-        </Link>
+        <BackToScheduleLink />
         <BroadcastDraftDetail draft={draft} comments={comments} />
       </div>
     </div>
