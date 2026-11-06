@@ -45,6 +45,19 @@ function sourceFromOrganizerEmail(organizerEmail: string | null): string | null 
   return ORGANIZER_EMAIL_SOURCES[organizerEmail.toLowerCase()] ?? null;
 }
 
+// The email-marketing Bookings page now offers two services — "15-minute
+// HTQ Discovery" (unchanged) and a new "Email Request" (added 2026-11-06)
+// for folks who'd rather fill out a form than book a call. Both share the
+// same organizer mailbox, so organizer alone can't tell them apart — the
+// event subject is the Bookings "Service name", so that's the only signal
+// that distinguishes them. Only applied when the organizer already resolved
+// to email_marketing, so an unrelated event never gets relabeled just
+// because its subject happens to contain "email request".
+function refineEmailMarketingSource(source: string | null, eventSubject: string | null): string | null {
+  if (source !== "email_marketing" || !eventSubject) return source;
+  return /email request/i.test(eventSubject) ? "email_inquiry" : source;
+}
+
 // Paula's team added a custom Bookings question ("How are you booking?" —
 // Self-Booked / Call-In), present on every Bookings page, not just one —
 // so it's a separate axis from `source` (which page), not a substitute for
@@ -82,7 +95,13 @@ export async function POST(req: Request) {
     // each is derived independently from its own signal — which Bookings
     // page (organizer) has nothing to do with how the booking was made
     // (the custom question), so neither should fall back to the other.
-    const source = body.source || sourceFromOrganizerEmail(body.bookingOrganizerEmail) || sourceFromOrganizerEmail(organizerEmail) || "unknown";
+    const source =
+      body.source ||
+      refineEmailMarketingSource(
+        sourceFromOrganizerEmail(body.bookingOrganizerEmail) || sourceFromOrganizerEmail(organizerEmail),
+        eventSubject
+      ) ||
+      "unknown";
     const howBooked = body.howBooked || howBookedFromHtml(html) || null;
 
     const supabase = supabaseServer();

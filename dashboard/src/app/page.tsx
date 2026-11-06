@@ -596,6 +596,7 @@ function VipSubmissionsWidget({
 // knowable rather than a guess.
 const WEBHOOK_SOURCE_LABELS: Record<string, string> = {
   email_marketing: "Email Marketing (15-minute HTQ Discovery)",
+  email_inquiry: "Email Marketing (Email Request form)",
   happen_media: "Happen Media + HTQ",
   website: "HTQ Website",
   linkedin: "HTQ LinkedIn",
