@@ -613,7 +613,12 @@ const WEBHOOK_SOURCE_LABELS: Record<string, string> = {
 };
 
 // Keyed by `how_booked` — self-booked online vs. an agent called in on
-// someone's behalf, from the same custom Bookings question on every page.
+// someone's behalf. Only meaningful for Email Marketing's two Booking
+// Links (the regular page vs. its dedicated Call-In page); see
+// howBookedFromSource in /api/webhooks/booked-call. Every other source
+// (Website, LinkedIn, Happen Media) has no self-booked/call-in distinction
+// at all, so it stays "unknown" for those — genuinely not applicable, not
+// a parsing failure.
 const HOW_BOOKED_LABELS: Record<string, string> = {
   self_booked: "Self-Booked",
   call_in: "Agent Call-In",

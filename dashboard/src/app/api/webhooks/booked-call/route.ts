@@ -35,6 +35,12 @@ function splitEventBody(eventBody: unknown): { organizerEmail: string | null; ht
 // identical no matter which page was used.
 const ORGANIZER_EMAIL_SOURCES: Record<string, string> = {
   "htqdiscoverycall@hometownquotes.onmicrosoft.com": "email_marketing",
+  // Its own Booking Link, its own mailbox — NOT the same organizer as
+  // email_marketing above. Confirmed live 2026-12-03 from real event
+  // bodies: the subject is identical to the default service
+  // ("15-minute HTQ Discovery - <Name>"), so organizer is the only signal
+  // that tells this page apart from the regular one.
+  "htq15minutediscoverycallin@hometownquotes.onmicrosoft.com": "email_marketing_call_in",
   "hometownquoteshappenmedia@hometownquotes.onmicrosoft.com": "happen_media",
   "hometownquoteswebsite@hometownquotes.onmicrosoft.com": "website",
   "htqlinkedin@hometownquotes.onmicrosoft.com": "linkedin",
@@ -45,39 +51,38 @@ function sourceFromOrganizerEmail(organizerEmail: string | null): string | null 
   return ORGANIZER_EMAIL_SOURCES[organizerEmail.toLowerCase()] ?? null;
 }
 
-// Several Bookings pages now offer more than one service under the same
-// organizer mailbox, so organizer alone can't tell the services apart — the
-// event subject (the Bookings "Service name") is the only signal that does.
-// Confirmed live 2026-12-03 against the full set of Booking Links in use:
-//   Email Marketing: "HTQ 15-Minute Discovery" (default) vs
-//     "HTQ 15-Minute Discovery (Call In)" (added later, its own link)
-//   Website:  "HTQ Website - Email Request" vs "HTQ Website - Call Request"
-//   LinkedIn: "HTQ LinkedIn - Email Request" vs "HTQ LinkedIn - Call Request"
+// The email-marketing Bookings page offers two services under the SAME
+// organizer mailbox — "15-minute HTQ Discovery" (unchanged) and "Email
+// Request" (added 2026-11-06) for folks who'd rather fill out a form than
+// book a call — so organizer alone can't tell them apart there; the event
+// subject (the Bookings "Service name") is the only signal that does.
+// Website and LinkedIn work the same way, each offering an "Email Request"
+// vs "Call Request" service under one mailbox. (The email-marketing page's
+// OWN call-in variant is a different mailbox entirely — see
+// "email_marketing_call_in" in ORGANIZER_EMAIL_SOURCES above — so it's
+// resolved before this function ever runs and isn't handled here.)
 // Only applied on top of an organizer that already resolved to one of these
 // pages, so an unrelated event never gets relabeled just because its
 // subject happens to contain one of these words.
 function refineSourceByEventSubject(source: string | null, eventSubject: string | null): string | null {
   if (!source || !eventSubject) return source;
-  if (source === "email_marketing") {
-    if (/email request/i.test(eventSubject)) return "email_inquiry";
-    if (/\(call in\)/i.test(eventSubject)) return "email_marketing_call_in";
-    return source;
-  }
+  if (source === "email_marketing" && /email request/i.test(eventSubject)) return "email_inquiry";
   if (source === "website" || source === "linkedin") {
     if (/email request/i.test(eventSubject)) return `${source}_email_request`;
     if (/call request/i.test(eventSubject)) return `${source}_call_request`;
-    return source;
   }
   return source;
 }
 
-// Paula's team added a custom Bookings question ("How are you booking?" —
-// Self-Booked / Call-In), present on every Bookings page, not just one —
-// so it's a separate axis from `source` (which page), not a substitute for
-// it. The answer lands in the calendar event's raw HTML body under a
-// "Custom Fields" section, e.g. "Answer- Call-In" or "Answer - Call-In" —
-// confirmed live the dash spacing isn't consistent between bookings, so
-// it's tolerated here rather than assumed.
+// Retired 2026-12-03: this used to parse a "How are you booking?" custom
+// Bookings question (Self-Booked / Call-In) out of the event's HTML body.
+// Checked three real event bodies (two email_marketing, one
+// email_marketing_call_in) and that question doesn't exist in any of
+// them — the custom fields that are actually there are all about the
+// agency/lead itself (carrier, targeted geos, daily cap, LSPs...), nothing
+// about booking method. Kept as a no-op-safe first try in case some other
+// page (Happen Media, say) still carries it, but how_booked is now mainly
+// derived from `source` instead — see howBookedFromSource below.
 function howBookedFromHtml(html: string | null): string | null {
   if (!html) return null;
   const match = html.match(/How are you booking\?[\s\S]{0,80}?Answer\s*-\s*([^<\r\n]+)/i);
@@ -88,17 +93,18 @@ function howBookedFromHtml(html: string | null): string | null {
   return null;
 }
 
-// Fallback for the dedicated Call-In Booking Link ("HTQ 15-Minute Discovery
-// (Call In)") — that page doesn't carry the "How are you booking?" custom
-// question (the answer is implied by which link was used), so
-// howBookedFromHtml finds nothing and the call used to land in "Unknown"
-// instead of "Agent Call-In". Deliberately narrow: this is about *how* an
-// Email Marketing discovery call was booked, not the Website/LinkedIn
-// "Call Request" services, which answer a different question (did the lead
-// ask for a call or an email) and say nothing about who did the booking.
-function howBookedFromEventSubject(eventSubject: string | null): string | null {
-  if (!eventSubject) return null;
-  return /\(call in\)/i.test(eventSubject) ? "call_in" : null;
+// The email-marketing page's two Booking Links ARE the self-booked vs.
+// agent-call-in distinction — "HTQ 15-Minute Discovery" is the public
+// self-service page, "HTQ 15-Minute Discovery (Call In)" (organizer
+// email_marketing_call_in) is the one the team uses to book a call in on a
+// customer's behalf. Website/LinkedIn's "Call Request" vs "Email Request"
+// services answer a different question (what the lead wants — a call or an
+// email — not who did the booking), so they're deliberately left out here;
+// how_booked stays null/Unknown for them rather than a guess.
+function howBookedFromSource(source: string | null): string | null {
+  if (source === "email_marketing_call_in") return "call_in";
+  if (source === "email_marketing" || source === "email_inquiry") return "self_booked";
+  return null;
 }
 
 export async function POST(req: Request) {
@@ -117,10 +123,11 @@ export async function POST(req: Request) {
     const scheduledAt = body.scheduledAt ?? body.startDateTime ?? body.start ?? null;
     const { organizerEmail, html } = splitEventBody(body.eventBody);
 
-    // An explicit value (if ever sent) wins for either field; otherwise
-    // each is derived independently from its own signal — which Bookings
-    // page (organizer) has nothing to do with how the booking was made
-    // (the custom question), so neither should fall back to the other.
+    // An explicit value (if ever sent) wins. `source` is resolved first —
+    // organizer (which Bookings page), then subject (which service on that
+    // page) — and `how_booked` now mostly rides on top of the resolved
+    // source (see howBookedFromSource) rather than a separate signal, since
+    // the custom question it used to read doesn't exist in practice.
     const source =
       body.source ||
       refineSourceByEventSubject(
@@ -128,7 +135,7 @@ export async function POST(req: Request) {
         eventSubject
       ) ||
       "unknown";
-    const howBooked = body.howBooked || howBookedFromHtml(html) || howBookedFromEventSubject(eventSubject) || null;
+    const howBooked = body.howBooked || howBookedFromHtml(html) || howBookedFromSource(source) || null;
 
     const supabase = supabaseServer();
     const { error } = await supabase.from("booked_calls").upsert(
