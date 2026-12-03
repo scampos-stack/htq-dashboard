@@ -6,6 +6,13 @@ import { BounceRateChart } from "@/components/BounceRateChart";
 import { DomainNoteEditor } from "@/components/DomainNoteEditor";
 import { DashboardHeader } from "@/components/DashboardHeader";
 
+// Reads live Supabase data at request time — must never be statically
+// prerendered at build time (the build environment has no
+// SUPABASE_URL / SUPABASE_SECRET_KEY), or a cache-less deploy fails outright
+// with "Missing SUPABASE_URL / SUPABASE_SECRET_KEY env vars" while
+// prerendering this page. Same fix as broadcast-drafts/page.tsx.
+export const dynamic = "force-dynamic";
+
 const STATUS = {
   good: { color: "var(--status-positive)", label: "Good" },
   warning: { color: "var(--status-warning)", label: "Watch" },

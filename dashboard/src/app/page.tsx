@@ -70,6 +70,14 @@ import { ExecutiveSummaryCard } from "@/components/ExecutiveSummaryCard";
 import { SentimentBreakdown } from "@/components/SentimentBreakdown";
 import { OPEN_RATE_CAVEAT } from "@/lib/open-rate-caveat";
 
+// Reads live Supabase data on every request (campaign stats, booked calls,
+// Zendesk, etc.) — must never be statically prerendered at build time, same
+// as broadcast-drafts/page.tsx. Without this, a build with no cache (e.g.
+// "deployment was triggered without cache") tries to prerender this page
+// using the build environment, which doesn't have SUPABASE_URL /
+// SUPABASE_SECRET_KEY, and fails the whole deploy.
+export const dynamic = "force-dynamic";
+
 function StatusPill({ status }: { status: string | null }) {
   const isRunning = status === "RUNNING" || status === "PUBLISHED";
   return (
