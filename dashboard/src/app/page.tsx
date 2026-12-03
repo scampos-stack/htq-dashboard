@@ -596,10 +596,19 @@ function VipSubmissionsWidget({
 // knowable rather than a guess.
 const WEBHOOK_SOURCE_LABELS: Record<string, string> = {
   email_marketing: "Email Marketing (15-minute HTQ Discovery)",
+  email_marketing_call_in: "Email Marketing (Call-In)",
   email_inquiry: "Email Marketing (Email Request form)",
   happen_media: "Happen Media + HTQ",
-  website: "HTQ Website",
-  linkedin: "HTQ LinkedIn",
+  // "website" / "linkedin" are kept as fallback labels for any event whose
+  // subject doesn't match either service name below (or predates the
+  // Email Request / Call Request split) — every current Booking Link for
+  // these two pages resolves to one of the two split buckets instead.
+  website: "HTQ Website (other)",
+  website_email_request: "HTQ Website (Email Request)",
+  website_call_request: "HTQ Website (Call Request)",
+  linkedin: "HTQ LinkedIn (other)",
+  linkedin_email_request: "HTQ LinkedIn (Email Request)",
+  linkedin_call_request: "HTQ LinkedIn (Call Request)",
   unknown: "Unknown (pre-source-tracking)",
 };
 

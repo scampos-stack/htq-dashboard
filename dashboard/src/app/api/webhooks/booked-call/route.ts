@@ -45,17 +45,30 @@ function sourceFromOrganizerEmail(organizerEmail: string | null): string | null 
   return ORGANIZER_EMAIL_SOURCES[organizerEmail.toLowerCase()] ?? null;
 }
 
-// The email-marketing Bookings page now offers two services — "15-minute
-// HTQ Discovery" (unchanged) and a new "Email Request" (added 2026-11-06)
-// for folks who'd rather fill out a form than book a call. Both share the
-// same organizer mailbox, so organizer alone can't tell them apart — the
-// event subject is the Bookings "Service name", so that's the only signal
-// that distinguishes them. Only applied when the organizer already resolved
-// to email_marketing, so an unrelated event never gets relabeled just
-// because its subject happens to contain "email request".
-function refineEmailMarketingSource(source: string | null, eventSubject: string | null): string | null {
-  if (source !== "email_marketing" || !eventSubject) return source;
-  return /email request/i.test(eventSubject) ? "email_inquiry" : source;
+// Several Bookings pages now offer more than one service under the same
+// organizer mailbox, so organizer alone can't tell the services apart — the
+// event subject (the Bookings "Service name") is the only signal that does.
+// Confirmed live 2026-12-03 against the full set of Booking Links in use:
+//   Email Marketing: "HTQ 15-Minute Discovery" (default) vs
+//     "HTQ 15-Minute Discovery (Call In)" (added later, its own link)
+//   Website:  "HTQ Website - Email Request" vs "HTQ Website - Call Request"
+//   LinkedIn: "HTQ LinkedIn - Email Request" vs "HTQ LinkedIn - Call Request"
+// Only applied on top of an organizer that already resolved to one of these
+// pages, so an unrelated event never gets relabeled just because its
+// subject happens to contain one of these words.
+function refineSourceByEventSubject(source: string | null, eventSubject: string | null): string | null {
+  if (!source || !eventSubject) return source;
+  if (source === "email_marketing") {
+    if (/email request/i.test(eventSubject)) return "email_inquiry";
+    if (/\(call in\)/i.test(eventSubject)) return "email_marketing_call_in";
+    return source;
+  }
+  if (source === "website" || source === "linkedin") {
+    if (/email request/i.test(eventSubject)) return `${source}_email_request`;
+    if (/call request/i.test(eventSubject)) return `${source}_call_request`;
+    return source;
+  }
+  return source;
 }
 
 // Paula's team added a custom Bookings question ("How are you booking?" —
@@ -73,6 +86,19 @@ function howBookedFromHtml(html: string | null): string | null {
   if (answer.includes("call")) return "call_in";
   if (answer.includes("self")) return "self_booked";
   return null;
+}
+
+// Fallback for the dedicated Call-In Booking Link ("HTQ 15-Minute Discovery
+// (Call In)") — that page doesn't carry the "How are you booking?" custom
+// question (the answer is implied by which link was used), so
+// howBookedFromHtml finds nothing and the call used to land in "Unknown"
+// instead of "Agent Call-In". Deliberately narrow: this is about *how* an
+// Email Marketing discovery call was booked, not the Website/LinkedIn
+// "Call Request" services, which answer a different question (did the lead
+// ask for a call or an email) and say nothing about who did the booking.
+function howBookedFromEventSubject(eventSubject: string | null): string | null {
+  if (!eventSubject) return null;
+  return /\(call in\)/i.test(eventSubject) ? "call_in" : null;
 }
 
 export async function POST(req: Request) {
@@ -97,12 +123,12 @@ export async function POST(req: Request) {
     // (the custom question), so neither should fall back to the other.
     const source =
       body.source ||
-      refineEmailMarketingSource(
+      refineSourceByEventSubject(
         sourceFromOrganizerEmail(body.bookingOrganizerEmail) || sourceFromOrganizerEmail(organizerEmail),
         eventSubject
       ) ||
       "unknown";
-    const howBooked = body.howBooked || howBookedFromHtml(html) || null;
+    const howBooked = body.howBooked || howBookedFromHtml(html) || howBookedFromEventSubject(eventSubject) || null;
 
     const supabase = supabaseServer();
     const { error } = await supabase.from("booked_calls").upsert(
